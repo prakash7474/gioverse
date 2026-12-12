@@ -1,0 +1,2282 @@
+openapi: 3.1.0
+info:
+  title: Gioverse — AI GIS Platform API
+  version: 1.0.0
+  description: >-
+    Phase 3 REST contract (design only). Base /api/v1. See docs/phase-3-api/.
+    Heavy work is asynchronous (202 + polling). Errors use the standard envelope.
+  contact:
+    name: Gioverse Backend Team
+servers:
+  - url: /api/v1
+    description: Relative to application host (dev proxy forwards /api to backend)
+  - url: https://api.gioverse.example.com/api/v1
+    description: Production (placeholder host)
+tags:
+  - name: Auth
+  - name: Users
+  - name: Projects
+  - name: Datasets
+  - name: Assistant
+  - name: Analyses
+  - name: Reports
+  - name: Satellite
+  - name: Map
+  - name: Notifications
+  - name: Jobs
+  - name: Operations
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    ProjectId:
+      name: project_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Uuid' }
+    DatasetId:
+      name: dataset_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Uuid' }
+    AnalysisId:
+      name: analysis_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Uuid' }
+    ReportId:
+      name: report_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Uuid' }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: page_size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+    Search:
+      name: search
+      in: query
+      schema: { type: string, maxLength: 100 }
+    Sort:
+      name: sort
+      in: query
+      description: Comma-separated allow-listed fields; prefix `-` for descending.
+      schema: { type: string }
+    Include:
+      name: include
+      in: query
+      description: Comma-separated allow-listed expansions.
+      schema: { type: string }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      schema: { type: string, maxLength: 128 }
+  headers:
+    RequestId:
+      description: Correlation id echoed on every response.
+      schema: { type: string }
+    RetryAfter:
+      schema: { type: integer }
+  schemas:
+    Uuid: { type: string, format: uuid }
+    Timestamp: { type: string, format: date-time }
+    Bbox:
+      description: '[minLon, minLat, maxLon, maxLat]'
+      type: array
+      minItems: 4
+      maxItems: 4
+      items: { type: number }
+    Coord:
+      description: '[lon, lat]'
+      type: array
+      minItems: 2
+      maxItems: 2
+      items: { type: number }
+    ErrorDetail:
+      type: object
+      required: [field, message]
+      properties:
+        field: { type: string }
+        message: { type: string }
+        code: { type: string }
+    ErrorBody:
+      type: object
+      required: [code, message, request_id]
+      properties:
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        message: { type: string }
+        details:
+          type: array
+          items: { $ref: '#/components/schemas/ErrorDetail' }
+        request_id: { type: string }
+    ErrorResponse:
+      type: object
+      required: [success, error]
+      properties:
+        success: { type: boolean, enum: [false] }
+        error: { $ref: '#/components/schemas/ErrorBody' }
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_FAILED
+        - FIELD_NOT_ALLOWED
+        - UNAUTHENTICATED
+        - TOKEN_EXPIRED
+        - REFRESH_TOKEN_INVALID
+        - REFRESH_TOKEN_REUSED
+        - INVALID_CREDENTIALS
+        - INVALID_CURRENT_PASSWORD
+        - WEAK_PASSWORD
+        - EMAIL_NOT_VERIFIED
+        - VERIFICATION_TOKEN_EXPIRED
+        - RESET_TOKEN_EXPIRED
+        - ACCOUNT_SUSPENDED
+        - FORBIDDEN
+        - NOT_FOUND
+        - EMAIL_IN_USE
+        - CONFLICT
+        - IDEMPOTENCY_CONFLICT
+        - PROJECT_ARCHIVED
+        - LAST_OWNER
+        - DATASET_NOT_READY
+        - DATASET_IN_USE
+        - ANALYSIS_NOT_READY
+        - ANALYSIS_NOT_COMPLETED
+        - ANALYSIS_NOT_CANCELLABLE
+        - UPLOAD_STATE_INVALID
+        - CHECKSUM_MISMATCH
+        - UNSUPPORTED_FORMAT
+        - RATE_LIMITED
+        - PROVIDER_ERROR
+        - ASSISTANT_UNAVAILABLE
+        - INTERNAL_ERROR
+        - SERVICE_UNAVAILABLE
+    Pagination:
+      type: object
+      required: [page, page_size, total_items, total_pages, has_next, has_prev]
+      properties:
+        page: { type: integer }
+        page_size: { type: integer }
+        total_items: { type: [integer, 'null'] }
+        total_pages: { type: [integer, 'null'] }
+        has_next: { type: boolean }
+        has_prev: { type: boolean }
+        next_cursor: { type: [string, 'null'] }
+    User:
+      type: object
+      required: [id, email, name, status, email_verified, platform_role, created_at, updated_at]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        email: { type: string, format: email }
+        name: { type: string }
+        status: { type: string, enum: [pending_verification, active, suspended] }
+        email_verified: { type: boolean }
+        platform_role: { type: string, enum: [user, admin] }
+        preferences:
+          type: object
+          properties:
+            theme: { type: string }
+            default_basemap: { type: string }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+    UserPublic:
+      type: object
+      required: [id, name]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        name: { type: string }
+        email: { type: [string, 'null'], format: email }
+    RegisterRequest:
+      type: object
+      required: [email, password, name]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, minLength: 8, maxLength: 128 }
+        name: { type: string, minLength: 1, maxLength: 120 }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+    TokenResponse:
+      type: object
+      required: [access_token, token_type, expires_in, user]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, enum: [Bearer] }
+        expires_in: { type: integer, example: 900 }
+        user: { $ref: '#/components/schemas/User' }
+    UserPatch:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        preferences:
+          type: object
+          properties:
+            theme: { type: string }
+            default_basemap: { type: string }
+    PasswordChange:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password: { type: string }
+        new_password: { type: string, minLength: 8, maxLength: 128 }
+    PasswordResetRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email }
+    PasswordResetConfirm:
+      type: object
+      required: [token, new_password]
+      properties:
+        token: { type: string }
+        new_password: { type: string, minLength: 8, maxLength: 128 }
+    TokenRequest:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string }
+    AdminUserPatch:
+      type: object
+      properties:
+        status: { type: string, enum: [active, suspended] }
+        platform_role: { type: string, enum: [user, admin] }
+    ProjectStatus: { type: string, enum: [active, archived] }
+    ProjectRole: { type: string, enum: [owner, admin, member, viewer] }
+    Project:
+      type: object
+      required: [id, name, description, status, center, zoom, dataset_count, analysis_count, report_count, owner_id, created_at, updated_at]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        name: { type: string }
+        description: { type: string }
+        status: { $ref: '#/components/schemas/ProjectStatus' }
+        center: { $ref: '#/components/schemas/Coord' }
+        zoom: { type: number }
+        dataset_count: { type: integer }
+        analysis_count: { type: integer }
+        report_count: { type: integer }
+        owner_id: { $ref: '#/components/schemas/Uuid' }
+        my_role:
+          anyOf:
+            - { $ref: '#/components/schemas/ProjectRole' }
+            - { type: 'null' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+    ProjectCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string, maxLength: 2000, default: '' }
+        center: { $ref: '#/components/schemas/Coord' }
+        zoom: { type: number, minimum: 0, maximum: 22, default: 6 }
+    ProjectPatch:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string, maxLength: 2000 }
+        center: { $ref: '#/components/schemas/Coord' }
+        zoom: { type: number, minimum: 0, maximum: 22 }
+    ProjectMember:
+      type: object
+      required: [user_id, project_id, role, joined_at]
+      properties:
+        user_id: { type: [string, 'null'], format: uuid }
+        project_id: { $ref: '#/components/schemas/Uuid' }
+        role: { $ref: '#/components/schemas/ProjectRole' }
+        status: { type: string, enum: [invited, active] }
+        user: { $ref: '#/components/schemas/UserPublic' }
+        joined_at: { $ref: '#/components/schemas/Timestamp' }
+    MemberCreate:
+      type: object
+      required: [role]
+      properties:
+        user_id: { $ref: '#/components/schemas/Uuid' }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/ProjectRole' }
+    MemberRolePatch:
+      type: object
+      required: [role]
+      properties:
+        role: { $ref: '#/components/schemas/ProjectRole' }
+    DatasetFormat:
+      type: string
+      enum: [shapefile, geojson, csv, geotiff, gpkg, kml, zip, jpeg, png]
+    DatasetKind: { type: string, enum: [vector, raster, tabular, track, image] }
+    DatasetStatus: { type: string, enum: [processing, ready, failed, deleting] }
+    DatasetField:
+      type: object
+      required: [name, type, sample]
+      properties:
+        name: { type: string }
+        type: { type: string, enum: [string, number, date, geometry, boolean] }
+        sample: { type: string }
+    Dataset:
+      type: object
+      required: [id, project_id, name, format, kind, status, size_bytes, crs, uploaded_at, created_at, updated_at]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        project_id: { $ref: '#/components/schemas/Uuid' }
+        name: { type: string }
+        format: { $ref: '#/components/schemas/DatasetFormat' }
+        kind: { $ref: '#/components/schemas/DatasetKind' }
+        status: { $ref: '#/components/schemas/DatasetStatus' }
+        size_bytes: { type: integer, format: int64 }
+        crs: { type: string }
+        geometry_type: { type: [string, 'null'] }
+        feature_count: { type: [integer, 'null'] }
+        bbox:
+          anyOf:
+            - { $ref: '#/components/schemas/Bbox' }
+            - { type: 'null' }
+        coverage_label: { type: [string, 'null'] }
+        fields:
+          type: array
+          items: { $ref: '#/components/schemas/DatasetField' }
+        layer_id: { type: [string, 'null'] }
+        description: { type: string }
+        error: { type: [string, 'null'] }
+        uploaded_at: { $ref: '#/components/schemas/Timestamp' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+    DatasetPatch:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 255 }
+        description: { type: string, maxLength: 2000 }
+    DatasetUploadInit:
+      type: object
+      required: [filename, size_bytes]
+      properties:
+        filename: { type: string, minLength: 1, maxLength: 255 }
+        size_bytes: { type: integer, format: int64, exclusiveMinimum: 0 }
+        content_type: { type: string }
+        checksum_sha256: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
+    DatasetUpload:
+      type: object
+      required: [id, project_id, dataset_id, status, filename, size_bytes, expires_at, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        project_id: { $ref: '#/components/schemas/Uuid' }
+        dataset_id: { $ref: '#/components/schemas/Uuid' }
+        status: { type: string, enum: [initiated, receiving, completed, failed, expired] }
+        filename: { type: string }
+        size_bytes: { type: integer, format: int64 }
+        bytes_received: { type: integer, format: int64 }
+        detected_format:
+          anyOf:
+            - { $ref: '#/components/schemas/DatasetFormat' }
+            - { type: 'null' }
+        expires_at: { $ref: '#/components/schemas/Timestamp' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+    WorkflowStep:
+      type: object
+      required: [id, title, detail, status]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        detail: { type: string }
+        status: { type: string, enum: [pending, running, done, failed, skipped] }
+    Workflow:
+      type: object
+      required: [id, title, summary, intent, steps, required_dataset_ids, warnings, estimated_seconds, status]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        title: { type: string }
+        summary: { type: string }
+        intent: { type: string }
+        steps:
+          type: array
+          items: { $ref: '#/components/schemas/WorkflowStep' }
+        required_dataset_ids:
+          type: array
+          items: { $ref: '#/components/schemas/Uuid' }
+        required_dataset_names:
+          type: array
+          items: { type: string }
+        warnings:
+          type: array
+          items: { type: string }
+        estimated_seconds: { type: integer }
+        status: { type: string, enum: [proposed, dismissed, executed, superseded] }
+    Conversation:
+      type: object
+      required: [id, project_id, status, created_at, updated_at]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        project_id: { $ref: '#/components/schemas/Uuid' }
+        title: { type: [string, 'null'] }
+        status: { type: string, enum: [active, archived] }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+    ChatMessage:
+      type: object
+      required: [id, conversation_id, project_id, role, content, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        conversation_id: { $ref: '#/components/schemas/Uuid' }
+        project_id: { $ref: '#/components/schemas/Uuid' }
+        role: { type: string, enum: [user, assistant] }
+        content: { type: string }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        workflow: { $ref: '#/components/schemas/Workflow' }
+        analysis_id: { type: [string, 'null'], format: uuid }
+        disclaimer: { type: [string, 'null'] }
+    ChatMessageCreate:
+      type: object
+      required: [content]
+      properties:
+        content: { type: string, minLength: 1, maxLength: 4000 }
+        dataset_ids:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/Uuid' }
+          default: []
+    ChatMessagePair:
+      type: object
+      required: [user_message, assistant_message]
+      properties:
+        user_message: { $ref: '#/components/schemas/ChatMessage' }
+        assistant_message: { $ref: '#/components/schemas/ChatMessage' }
+    JobStatus: { type: string, enum: [queued, running, completed, failed, cancelled] }
+    Job:
+      type: object
+      required: [id, kind, name, status, progress, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        project_id: { type: [string, 'null'], format: uuid }
+        kind: { type: string, enum: [dataset_processing, analysis, report, satellite_index, email, other] }
+        name: { type: string }
+        status: { $ref: '#/components/schemas/JobStatus' }
+        progress: { type: number, minimum: 0, maximum: 100 }
+        detail: { type: string }
+        analysis_id: { type: [string, 'null'], format: uuid }
+        report_id: { type: [string, 'null'], format: uuid }
+        dataset_id: { type: [string, 'null'], format: uuid }
+        error: { type: [string, 'null'] }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        started_at: { type: [string, 'null'], format: date-time }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+    AnalysisKind: { type: string, enum: [workflow_execution, satellite_index] }
+    AnalysisStatus: { type: string, enum: [queued, running, completed, failed, cancelled] }
+    SatelliteMission:
+      type: string
+      enum: [sentinel-1, sentinel-2, landsat-8, landsat-9, modis, planet-scope]
+    SatelliteIndex: { type: string, enum: [ndvi, ndwi, ndbi, change] }
+    AnalysisCreate:
+      type: object
+      required: [kind]
+      properties:
+        kind: { $ref: '#/components/schemas/AnalysisKind' }
+        title: { type: string, maxLength: 255 }
+        source_workflow_id: { $ref: '#/components/schemas/Uuid' }
+        scene_ids:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string }
+        satellite_index: { $ref: '#/components/schemas/SatelliteIndex' }
+        bbox: { $ref: '#/components/schemas/Bbox' }
+        provider: { type: string }
+    Analysis:
+      type: object
+      required: [id, project_id, kind, title, description, status, progress, workflow_steps, methodology, datasets_used, created_at, job_id]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        project_id: { $ref: '#/components/schemas/Uuid' }
+        kind: { $ref: '#/components/schemas/AnalysisKind' }
+        title: { type: string }
+        description: { type: string }
+        status: { $ref: '#/components/schemas/AnalysisStatus' }
+        progress: { type: number, minimum: 0, maximum: 100 }
+        source_workflow_id: { type: [string, 'null'], format: uuid }
+        source_message_id: { type: [string, 'null'], format: uuid }
+        workflow_steps:
+          type: array
+          items: { $ref: '#/components/schemas/WorkflowStep' }
+        methodology:
+          type: array
+          items: { type: string }
+        datasets_used:
+          type: array
+          items:
+            type: object
+            required: [id, name, format]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              format: { $ref: '#/components/schemas/DatasetFormat' }
+        error: { type: [string, 'null'] }
+        disclaimer: { type: [string, 'null'] }
+        map_layer_id: { type: [string, 'null'] }
+        job_id: { $ref: '#/components/schemas/Uuid' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        started_at: { type: [string, 'null'], format: date-time }
+        completed_at: { type: [string, 'null'], format: date-time }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+    AnalysisStat:
+      type: object
+      required: [key, label, value]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        value: { type: string }
+        delta: { type: string }
+    ChartPoint:
+      type: object
+      required: [name, value]
+      properties:
+        name: { type: string }
+        value: { type: number }
+    OutputFile:
+      type: object
+      required: [name, format, size_bytes]
+      properties:
+        name: { type: string }
+        format: { type: string }
+        size_bytes: { type: integer, format: int64 }
+    AnalysisResult:
+      type: object
+      required: [analysis_id, title, stats, chart_categories, chart_series, methodology, datasets_used, outputs, workflow_steps]
+      properties:
+        analysis_id: { $ref: '#/components/schemas/Uuid' }
+        title: { type: string }
+        stats:
+          type: array
+          items: { $ref: '#/components/schemas/AnalysisStat' }
+        chart_categories:
+          type: array
+          items: { $ref: '#/components/schemas/ChartPoint' }
+        chart_series:
+          type: array
+          items: { $ref: '#/components/schemas/ChartPoint' }
+        methodology:
+          type: array
+          items: { type: string }
+        datasets_used:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              format: { $ref: '#/components/schemas/DatasetFormat' }
+        outputs:
+          type: array
+          items: { $ref: '#/components/schemas/OutputFile' }
+        workflow_steps:
+          type: array
+          items: { $ref: '#/components/schemas/WorkflowStep' }
+        disclaimer: { type: [string, 'null'] }
+        completed_at: { type: [string, 'null'], format: date-time }
+    FeatureRow:
+      type: object
+      required: [id, attributes]
+      properties:
+        id: { type: string }
+        attributes: { type: object }
+    ReportFormat: { type: string, enum: [pdf, csv, geojson, geotiff] }
+    Report:
+      type: object
+      required: [id, project_id, analysis_id, title, status, pages, formats, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        project_id: { $ref: '#/components/schemas/Uuid' }
+        analysis_id: { $ref: '#/components/schemas/Uuid' }
+        title: { type: string }
+        status: { type: string, enum: [queued, generating, ready, failed] }
+        pages: { type: integer }
+        formats:
+          type: array
+          items: { $ref: '#/components/schemas/ReportFormat' }
+        error: { type: [string, 'null'] }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+    ReportCreate:
+      type: object
+      required: [analysis_id]
+      properties:
+        analysis_id: { $ref: '#/components/schemas/Uuid' }
+        title: { type: string, maxLength: 255 }
+        formats:
+          type: array
+          items: { $ref: '#/components/schemas/ReportFormat' }
+          default: [pdf, csv, geojson]
+    SatelliteSearchQuery:
+      type: object
+      required: [mission, bbox, from_date, to_date, max_cloud_cover]
+      properties:
+        mission:
+          anyOf:
+            - { $ref: '#/components/schemas/SatelliteMission' }
+            - { type: string, enum: [any] }
+        bbox: { $ref: '#/components/schemas/Bbox' }
+        from_date: { type: string, format: date }
+        to_date: { type: string, format: date }
+        max_cloud_cover: { type: number, minimum: 0, maximum: 100 }
+    SatelliteScene:
+      type: object
+      required: [id, mission, title, acquired_at, cloud_cover, coverage_label, resolution_m]
+      properties:
+        id: { type: string }
+        mission: { $ref: '#/components/schemas/SatelliteMission' }
+        title: { type: string }
+        acquired_at: { $ref: '#/components/schemas/Timestamp' }
+        cloud_cover: { type: number }
+        coverage_label: { type: string }
+        resolution_m: { type: number }
+        bbox:
+          anyOf:
+            - { $ref: '#/components/schemas/Bbox' }
+            - { type: 'null' }
+        thumbnail_url: { type: [string, 'null'], format: uri }
+    SceneSearchResult:
+      type: object
+      required: [id, query, scenes, pagination, created_at, expires_at]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        query: { $ref: '#/components/schemas/SatelliteSearchQuery' }
+        scenes:
+          type: array
+          items: { $ref: '#/components/schemas/SatelliteScene' }
+        pagination: { $ref: '#/components/schemas/Pagination' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        expires_at: { $ref: '#/components/schemas/Timestamp' }
+    MapLayerRef:
+      type: object
+      required: [id, source_type, source_id, visible, opacity]
+      properties:
+        id: { type: string }
+        source_type: { type: string, enum: [dataset, analysis_output] }
+        source_id: { type: string }
+        visible: { type: boolean }
+        opacity: { type: number, minimum: 0, maximum: 1 }
+    MapConfiguration:
+      type: object
+      required: [id, project_id, center, zoom, basemap, layers, updated_at]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        project_id: { $ref: '#/components/schemas/Uuid' }
+        center: { $ref: '#/components/schemas/Coord' }
+        zoom: { type: number }
+        basemap: { type: string, enum: [light, dark, satellite, streets] }
+        layers:
+          type: array
+          items: { $ref: '#/components/schemas/MapLayerRef' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+    MapConfigurationPatch:
+      type: object
+      properties:
+        center: { $ref: '#/components/schemas/Coord' }
+        zoom: { type: number, minimum: 0, maximum: 22 }
+        basemap: { type: string, enum: [light, dark, satellite, streets] }
+        layers:
+          type: array
+          items: { $ref: '#/components/schemas/MapLayerRef' }
+    Layer:
+      type: object
+      required: [id, project_id, source_type, source_id, name, kind]
+      properties:
+        id: { type: string }
+        project_id: { $ref: '#/components/schemas/Uuid' }
+        source_type: { type: string, enum: [dataset, analysis_output] }
+        source_id: { type: string }
+        name: { type: string }
+        kind: { type: string }
+        visible: { type: boolean }
+        opacity: { type: number }
+        bbox:
+          anyOf:
+            - { $ref: '#/components/schemas/Bbox' }
+            - { type: 'null' }
+    NotificationItem:
+      type: object
+      required: [id, title, detail, created_at, read, tone]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        title: { type: string }
+        detail: { type: string }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        read: { type: boolean }
+        tone: { type: string, enum: [info, success, warning, danger] }
+        link: { type: [string, 'null'] }
+    NotificationPatch:
+      type: object
+      required: [read]
+      properties:
+        read: { type: boolean }
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string }
+        time: { type: string, format: date-time }
+  responses:
+    BadRequest:
+      description: Malformed request
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Unauthorized:
+      description: Missing/invalid/expired credentials
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Forbidden:
+      description: Authenticated but not permitted
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    NotFound:
+      description: Not found (or hidden cross-project resource)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Conflict:
+      description: State or uniqueness conflict
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Unprocessable:
+      description: Validation failed
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    TooMany:
+      description: Rate limited
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Internal:
+      description: Internal error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    NoContent:
+      description: Success, no body
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      tags: [Operations]
+      security: []
+      summary: Liveness probe
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+  /ready:
+    get:
+      operationId: getReady
+      tags: [Operations]
+      security: []
+      summary: Readiness probe
+      responses:
+        '200':
+          description: Ready
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string }
+        '503':
+          description: Not ready
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /meta:
+    get:
+      operationId: getMeta
+      tags: [Operations]
+      security: []
+      summary: API version metadata
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [api_version]
+                properties:
+                  api_version: { type: string }
+                  build: { type: string }
+                  docs_url: { type: string }
+                  min_supported_version: { type: string }
+  /auth/register:
+    post:
+      operationId: register
+      tags: [Auth]
+      security: []
+      summary: Register a new account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Created (pending verification)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /auth/login:
+    post:
+      operationId: login
+      tags: [Auth]
+      security: []
+      summary: Log in (sets refresh cookie)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Authenticated
+          headers:
+            Set-Cookie: { description: 'gioverse_refresh HttpOnly cookie', schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooMany' }
+  /auth/refresh:
+    post:
+      operationId: refreshToken
+      tags: [Auth]
+      security: []
+      parameters:
+        - name: Cookie
+          in: header
+          required: true
+          schema: { type: string }
+          description: Refresh cookie (gioverse_refresh)
+      summary: Rotate refresh token; issue new access token
+      responses:
+        '200':
+          description: Refreshed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [Auth]
+      summary: Revoke current session
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/logout-all:
+    post:
+      operationId: logoutAll
+      tags: [Auth]
+      summary: Revoke all sessions
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/password-reset/request:
+    post:
+      operationId: requestPasswordReset
+      tags: [Auth]
+      security: []
+      summary: Request password reset email (always 202)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordResetRequest' }
+      responses:
+        '202':
+          description: Accepted
+        '429': { $ref: '#/components/responses/TooMany' }
+  /auth/password-reset/confirm:
+    post:
+      operationId: confirmPasswordReset
+      tags: [Auth]
+      security: []
+      summary: Set new password with reset token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordResetConfirm' }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /auth/email-verification/request:
+    post:
+      operationId: requestEmailVerification
+      tags: [Auth]
+      summary: Resend verification email
+      responses:
+        '202':
+          description: Accepted
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooMany' }
+  /auth/email-verification/confirm:
+    post:
+      operationId: confirmEmailVerification
+      tags: [Auth]
+      security: []
+      summary: Verify email with token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TokenRequest' }
+      responses:
+        '200':
+          description: Verified
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '410':
+          description: Token expired
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /users/me:
+    get:
+      operationId: getMe
+      tags: [Users]
+      summary: Current user
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      operationId: patchMe
+      tags: [Users]
+      summary: Update own profile (allow-list)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserPatch' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /users/me/password:
+    patch:
+      operationId: changePassword
+      tags: [Users]
+      summary: Change password (revokes other sessions)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordChange' }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /users:
+    get:
+      operationId: listUsers
+      tags: [Users]
+      summary: List users (platform admin)
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/Sort'
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: role
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/User' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /users/{user_id}:
+    parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Uuid' }
+    get:
+      operationId: getUser
+      tags: [Users]
+      summary: Get user (admin or self; minimal otherwise)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: adminPatchUser
+      tags: [Users]
+      summary: Admin update (suspend/activate, platform role)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminUserPatch' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /projects:
+    post:
+      operationId: createProject
+      tags: [Projects]
+      summary: Create project (creator becomes owner)
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectCreate' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+    get:
+      operationId: listProjects
+      tags: [Projects]
+      summary: List projects visible to caller
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/Sort'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ProjectStatus' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Project' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+  /projects/{project_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      operationId: getProject
+      tags: [Projects]
+      summary: Get project
+      parameters:
+        - $ref: '#/components/parameters/Include'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: patchProject
+      tags: [Projects]
+      summary: Update project (admin+)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectPatch' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      operationId: deleteProject
+      tags: [Projects]
+      summary: Soft-delete project (owner only)
+      parameters:
+        - name: confirm_name
+          in: query
+          required: true
+          schema: { type: string }
+        - name: force
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /projects/{project_id}/archive:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      operationId: archiveProject
+      tags: [Projects]
+      summary: Archive project (owner)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /projects/{project_id}/restore:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      operationId: restoreProject
+      tags: [Projects]
+      summary: Restore archived project (owner)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Project' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /projects/{project_id}/members:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      operationId: listMembers
+      tags: [Projects]
+      summary: List members
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: role
+          in: query
+          schema: { $ref: '#/components/schemas/ProjectRole' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ProjectMember' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+    post:
+      operationId: addMember
+      tags: [Projects]
+      summary: Add/invite member (owner/admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MemberCreate' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectMember' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /projects/{project_id}/members/{user_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: user_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Uuid' }
+    patch:
+      operationId: patchMember
+      tags: [Projects]
+      summary: Change member role (owner)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MemberRolePatch' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectMember' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      operationId: removeMember
+      tags: [Projects]
+      summary: Remove member or self-leave
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{project_id}/datasets:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      operationId: listDatasets
+      tags: [Datasets]
+      summary: List datasets in project
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/Sort'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/DatasetStatus' }
+        - name: kind
+          in: query
+          schema: { $ref: '#/components/schemas/DatasetKind' }
+        - name: format
+          in: query
+          schema: { $ref: '#/components/schemas/DatasetFormat' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Dataset' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{project_id}/datasets/{dataset_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/DatasetId'
+    get:
+      operationId: getDataset
+      tags: [Datasets]
+      summary: Get dataset
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dataset' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: patchDataset
+      tags: [Datasets]
+      summary: Update dataset metadata only
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DatasetPatch' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dataset' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      operationId: deleteDataset
+      tags: [Datasets]
+      summary: Delete dataset
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /projects/{project_id}/datasets/uploads:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      operationId: initiateDatasetUpload
+      tags: [Datasets]
+      summary: Initiate dataset upload session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DatasetUploadInit' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DatasetUpload' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413':
+          description: Too large
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '415':
+          description: Unsupported format
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /projects/{project_id}/datasets/uploads/{upload_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: upload_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Uuid' }
+    get:
+      operationId: getDatasetUpload
+      tags: [Datasets]
+      summary: Get upload session status
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DatasetUpload' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      operationId: abortDatasetUpload
+      tags: [Datasets]
+      summary: Abort upload session
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /projects/{project_id}/datasets/uploads/{upload_id}/content:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: upload_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Uuid' }
+    put:
+      operationId: putDatasetUploadContent
+      tags: [Datasets]
+      summary: Upload file bytes (octet-stream or multipart file part)
+      parameters:
+        - name: Content-Length
+          in: header
+          required: true
+          schema: { type: integer }
+        - name: Content-SHA256
+          in: header
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413':
+          description: Too large
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /projects/{project_id}/datasets/uploads/{upload_id}/complete:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: upload_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Uuid' }
+    post:
+      operationId: completeDatasetUpload
+      tags: [Datasets]
+      summary: Finalise upload and start async processing
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Processing started
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dataset' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /projects/{project_id}/datasets/{dataset_id}/preview:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/DatasetId'
+    get:
+      operationId: previewDataset
+      tags: [Datasets]
+      summary: Dataset preview (max 100 rows)
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [dataset_id, status, sample_rows, fields]
+                properties:
+                  dataset_id: { $ref: '#/components/schemas/Uuid' }
+                  status: { $ref: '#/components/schemas/DatasetStatus' }
+                  sample_rows:
+                    type: array
+                    items:
+                      type: object
+                      required: [attributes]
+                      properties:
+                        attributes: { type: object }
+                  feature_count: { type: [integer, 'null'] }
+                  fields:
+                    type: array
+                    items: { $ref: '#/components/schemas/DatasetField' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /datasets/{dataset_id}:
+    parameters:
+      - $ref: '#/components/parameters/DatasetId'
+    get:
+      operationId: getDatasetGlobal
+      tags: [Datasets]
+      summary: Get dataset by id (project auth resolved server-side)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dataset' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /datasets:
+    get:
+      operationId: listDatasetsGlobal
+      tags: [Datasets]
+      deprecated: true
+      summary: 'Legacy alias: list datasets across caller projects (prefer nested route)'
+      parameters:
+        - name: project_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Dataset' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+  /projects/{project_id}/conversations:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      operationId: listConversations
+      tags: [Assistant]
+      summary: List conversations
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Conversation' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+    post:
+      operationId: createConversation
+      tags: [Assistant]
+      summary: Create conversation
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string, maxLength: 255 }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /projects/{project_id}/conversations/{conversation_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: conversation_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Uuid' }
+    get:
+      operationId: getConversation
+      tags: [Assistant]
+      summary: Get conversation
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{project_id}/conversations/{conversation_id}/messages:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: conversation_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Uuid' }
+    get:
+      operationId: listMessages
+      tags: [Assistant]
+      summary: List messages (cursor preferred)
+      parameters:
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ChatMessage' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+    post:
+      operationId: sendMessage
+      tags: [Assistant]
+      summary: Send user message; returns user+assistant messages with proposed workflow
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChatMessageCreate' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatMessagePair' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooMany' }
+        '503':
+          description: Assistant unavailable (retryable)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /projects/{project_id}/conversations/{conversation_id}/messages/{message_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: conversation_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Uuid' }
+      - name: message_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Uuid' }
+    get:
+      operationId: getMessage
+      tags: [Assistant]
+      summary: Get one message
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatMessage' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{project_id}/conversations/{conversation_id}/messages/{message_id}/dismiss-workflow:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: conversation_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Uuid' }
+      - name: message_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Uuid' }
+    post:
+      operationId: dismissWorkflow
+      tags: [Assistant]
+      summary: Dismiss proposed workflow
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatMessage' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /projects/{project_id}/analyses:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      operationId: listAnalyses
+      tags: [Analyses]
+      summary: List analyses
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/Sort'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/AnalysisStatus' }
+        - name: kind
+          in: query
+          schema: { $ref: '#/components/schemas/AnalysisKind' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Analysis' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+    post:
+      operationId: createAnalysis
+      tags: [Analyses]
+      summary: Execute workflow or run satellite index (async)
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnalysisCreate' }
+      responses:
+        '202':
+          description: Accepted (queued/running)
+          headers:
+            Location: { description: Analysis URL, schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Analysis' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /projects/{project_id}/analyses/{analysis_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/AnalysisId'
+    get:
+      operationId: getAnalysis
+      tags: [Analyses]
+      summary: Get analysis
+      parameters:
+        - $ref: '#/components/parameters/Include'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Analysis' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      operationId: deleteAnalysis
+      tags: [Analyses]
+      summary: Delete analysis (admin+; cancel running first)
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /projects/{project_id}/analyses/{analysis_id}/results:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/AnalysisId'
+    get:
+      operationId: getAnalysisResults
+      tags: [Analyses]
+      summary: Result summary (completed analyses only)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalysisResult' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /projects/{project_id}/analyses/{analysis_id}/rows:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/AnalysisId'
+    get:
+      operationId: listAnalysisRows
+      tags: [Analyses]
+      summary: Paginated result rows
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - name: page_size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 25 }
+        - $ref: '#/components/parameters/Sort'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/FeatureRow' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /projects/{project_id}/analyses/{analysis_id}/outputs:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/AnalysisId'
+    get:
+      operationId: listAnalysisOutputs
+      tags: [Analyses]
+      summary: List output files
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/OutputFile' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{project_id}/analyses/{analysis_id}/outputs/{output_name}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/AnalysisId'
+      - name: output_name
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: downloadAnalysisOutput
+      tags: [Analyses]
+      summary: Download an output file (200 stream or 302 signed URL)
+      parameters:
+        - name: disposition
+          in: query
+          schema: { type: string, enum: [attachment, inline], default: attachment }
+      responses:
+        '200':
+          description: File stream
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '302':
+          description: Redirect to short-lived signed URL
+          headers:
+            Location: { schema: { type: string, format: uri } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{project_id}/analyses/{analysis_id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/AnalysisId'
+    post:
+      operationId: cancelAnalysis
+      tags: [Analyses]
+      summary: Cancel queued/running analysis
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Analysis' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /projects/{project_id}/analyses/{analysis_id}/retry:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/AnalysisId'
+    post:
+      operationId: retryAnalysis
+      tags: [Analyses]
+      summary: Retry failed/cancelled analysis as a new run
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Analysis' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /projects/{project_id}/reports:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      operationId: listReports
+      tags: [Reports]
+      summary: List reports
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: analysis_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Report' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+    post:
+      operationId: createReport
+      tags: [Reports]
+      summary: Generate report (async)
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReportCreate' }
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Report' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /projects/{project_id}/reports/{report_id}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ReportId'
+    get:
+      operationId: getReport
+      tags: [Reports]
+      summary: Get report
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Report' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      operationId: deleteReport
+      tags: [Reports]
+      summary: Delete report
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{project_id}/reports/{report_id}/download:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/ReportId'
+    get:
+      operationId: downloadReport
+      tags: [Reports]
+      summary: Download report (200 stream or 302 signed URL)
+      parameters:
+        - name: format
+          in: query
+          schema: { $ref: '#/components/schemas/ReportFormat' }
+      responses:
+        '200':
+          description: File stream
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '302':
+          description: Redirect to signed URL
+          headers:
+            Location: { schema: { type: string, format: uri } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /projects/{project_id}/map-configuration:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      operationId: getMapConfiguration
+      tags: [Map]
+      summary: Get map configuration
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapConfiguration' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: patchMapConfiguration
+      tags: [Map]
+      summary: Update map configuration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MapConfigurationPatch' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MapConfiguration' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /projects/{project_id}/layers:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      operationId: listLayers
+      tags: [Map]
+      summary: List available map layers (datasets + analysis outputs)
+      parameters:
+        - name: kind
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Layer' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /satellite/scene-searches:
+    post:
+      operationId: searchScenes
+      tags: [Satellite]
+      summary: Search satellite catalogue (snapshot result)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SatelliteSearchQuery' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SceneSearchResult' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooMany' }
+        '502':
+          description: Provider error
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: Provider unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /satellite/scene-searches/{search_id}:
+    parameters:
+      - name: search_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Uuid' }
+    get:
+      operationId: getSceneSearch
+      tags: [Satellite]
+      summary: Retrieve previous search snapshot
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SceneSearchResult' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /satellite/scenes/{scene_id}:
+    parameters:
+      - name: scene_id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getScene
+      tags: [Satellite]
+      summary: Get scene metadata
+      parameters:
+        - name: provider
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SatelliteScene' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /jobs:
+    get:
+      operationId: listJobs
+      tags: [Jobs]
+      summary: List jobs for caller (across their projects)
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/JobStatus' }
+        - name: project_id
+          in: query
+          schema: { $ref: '#/components/schemas/Uuid' }
+        - name: kind
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Job' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+  /jobs/{job_id}:
+    parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Uuid' }
+    get:
+      operationId: getJob
+      tags: [Jobs]
+      summary: Get job
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{project_id}/jobs:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      operationId: listProjectJobs
+      tags: [Jobs]
+      summary: List jobs for a project
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/JobStatus' }
+        - name: kind
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Job' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /notifications:
+    get:
+      operationId: listNotifications
+      tags: [Notifications]
+      summary: List caller's notifications
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/Sort'
+        - name: unread_only
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/NotificationItem' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+  /notifications/read-all:
+    post:
+      operationId: readAllNotifications
+      tags: [Notifications]
+      summary: Mark all notifications read
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [updated_count]
+                properties:
+                  updated_count: { type: integer }
+  /notifications/{notification_id}:
+    parameters:
+      - name: notification_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Uuid' }
+    get:
+      operationId: getNotification
+      tags: [Notifications]
+      summary: Get one notification (recipient only)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationItem' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: patchNotification
+      tags: [Notifications]
+      summary: Mark read/unread
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NotificationPatch' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationItem' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      operationId: deleteNotification
+      tags: [Notifications]
+      summary: Dismiss notification
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '404': { $ref: '#/components/responses/NotFound' }
