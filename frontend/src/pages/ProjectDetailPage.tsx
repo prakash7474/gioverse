@@ -1,366 +1,110 @@
-import {
-  Database,
-  FileText,
-  MessageSquareText,
-  Pencil,
-  Plus,
-  Upload,
-} from 'lucide-react'
-import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { PageBody, PageHeader } from '@/components/layout/PageHeader'
-import { Button } from '@/components/common/Button'
-import { Badge } from '@/components/common/Badge'
-import { Panel } from '@/components/common/Card'
-import { Field, Input, Textarea } from '@/components/common/Form'
-import { Modal } from '@/components/common/Modal'
-import { EmptyState, ErrorState } from '@/components/common/States'
-import { LoadingRows, Skeleton } from '@/components/common/Spinner'
-import { StatusPill } from '@/components/common/StatusPill'
-import { DatasetTable } from '@/components/datasets/DatasetTable'
-import { DatasetDetailDialog } from '@/components/datasets/DatasetDetailDialog'
-import { UploadDropzone } from '@/components/datasets/UploadDropzone'
-import { MapCanvas } from '@/components/maps/MapCanvas'
-import { demoLayers } from '@/data/demoLayers'
+import { ArrowLeft, Database } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Progress } from '@/components/common/Progress'
+import { Skeleton } from '@/components/common/Spinner'
+import { ErrorState } from '@/components/common/States'
+import { Tabs } from '@/components/common/Tabs'
+import { ProjectStatusBadge } from '@/components/common/Badges'
+import { DiscoveryTab } from '@/components/workspace/DiscoveryTab'
+import { DomainTab } from '@/components/workspace/DomainTab'
+import { OverviewTab } from '@/components/workspace/OverviewTab'
+import { RequirementsTab } from '@/components/workspace/RequirementsTab'
+import { RolesTab } from '@/components/workspace/RolesTab'
+import { RulesTab, RisksTab } from '@/components/workspace/RulesRisksTab'
+import { SrsTab } from '@/components/workspace/SrsTab'
 import { useAsync } from '@/hooks/useAsync'
-import { useProjects } from '@/context/ProjectContext'
-import { deleteDataset, listDatasets } from '@/services/projects'
-import { listAnalyses } from '@/services/analysis'
-import { updateProject } from '@/services/projects'
-import type { Dataset } from '@/types'
-import { formatRelative } from '@/utils/format'
+import { getProject } from '@/services/api'
+
+const TABS = ['overview', 'discovery', 'roles', 'requirements', 'domain', 'rules', 'risks', 'srs'] as const
+type TabId = (typeof TABS)[number]
 
 export function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { projects, refresh, selectProject } = useProjects()
-  const project = projects.find((p) => p.id === id)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const initial = TABS.includes(searchParams.get('tab') as TabId) ? (searchParams.get('tab') as TabId) : 'overview'
+  const [tab, setTab] = useState<TabId>(initial)
 
-  const [uploadOpen, setUploadOpen] = useState(false)
-  const [editOpen, setEditOpen] = useState(false)
-  const [selectedDataset, setSelectedDataset] = useState<Dataset | null>(null)
+  const { data: project, loading, error, refetch } = useAsync(() => (id ? getProject(id) : Promise.reject(new Error('Missing project'))), [id])
 
-  const datasets = useAsync(() => listDatasets(id), [id])
-  const analyses = useAsync(() => listAnalyses(id), [id])
+  const items = useMemo(() => {
+    const c = project?.counts
+    return [
+      { id: 'overview', label: 'Overview' },
+      { id: 'discovery', label: 'Discovery', count: c?.openQuestions ?? 0 },
+      { id: 'roles', label: 'Roles', count: c?.roles ?? 0 },
+      { id: 'requirements', label: 'Requirements', count: c ? c.functionalRequirements + c.nonFunctionalRequirements : 0 },
+      { id: 'domain', label: 'Domain', count: c?.entities ?? 0 },
+      { id: 'rules', label: 'Business Rules', count: c?.businessRules ?? 0 },
+      { id: 'risks', label: 'Risks', count: c?.risks ?? 0 },
+      { id: 'srs', label: 'SRS', count: c?.documents ?? 0 },
+    ]
+  }, [project])
 
-  const layerState = demoLayers.map((layer) => ({
-    id: layer.id,
-    visible: layer.id === 'districts' || layer.id === 'rivers',
-    opacity: 1,
-  }))
+  function change(next: string) {
+    const t = next as TabId
+    setTab(t)
+    setSearchParams(t === 'overview' ? {} : { tab: t }, { replace: true })
+  }
 
-  if (!project && !projects.length) {
+  if (loading) {
     return (
-      <PageBody>
-        <LoadingRows rows={4} />
-      </PageBody>
+      <div className="mx-auto max-w-6xl px-5 py-6">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="mt-3 h-2 w-48" />
+        <div className="mt-6 space-y-3"><Skeleton className="h-28" /><Skeleton className="h-28" /><Skeleton className="h-28" /></div>
+      </div>
     )
   }
-
-  if (!project) {
+  if (error || !project) {
     return (
-      <PageBody>
-        <ErrorState
-          title="Project not found"
-          description="This project may have been deleted or the link is incorrect."
-          onRetry={refresh}
-        />
-      </PageBody>
+      <div className="mx-auto max-w-3xl px-5 py-10">
+        <div className="card"><ErrorState title="Project not available" description={error ?? 'This project may have been deleted or you do not have access.'} onRetry={() => navigate('/projects')} /></div>
+      </div>
     )
   }
+  const bump = () => refetch()
 
   return (
-    <>
-      <PageHeader
-        breadcrumb="My Projects"
-        title={project.name}
-        description={project.description}
-        actions={
-          <>
-            <Button variant="secondary" icon={<Pencil size={13} />} onClick={() => setEditOpen(true)}>
-              Edit
-            </Button>
-            <Button variant="secondary" icon={<Upload size={14} />} onClick={() => setUploadOpen(true)}>
-              Upload data
-            </Button>
-            <Button
-              variant="primary"
-              icon={<MessageSquareText size={14} />}
-              onClick={() => {
-                selectProject(project.id)
-                navigate('/assistant')
-              }}
-            >
-              Create analysis
-            </Button>
-          </>
-        }
-      />
-
-      <PageBody className="space-y-5">
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {[
-            { label: 'Datasets', value: project.datasetCount, icon: Database },
-            { label: 'Analyses', value: project.analysisCount, icon: FileText },
-            { label: 'Reports', value: project.reportCount, icon: FileText },
-            { label: 'Updated', value: formatRelative(project.updatedAt), icon: Pencil },
-          ].map((stat) => (
-            <div key={stat.label} className="card flex items-center gap-3 p-4">
-              <span className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-surface-2 text-[var(--accent)]">
-                <stat.icon size={16} />
-              </span>
-              <div>
-                <p className="text-[12px] text-text-secondary">{stat.label}</p>
-                <p className="text-[17px] font-semibold capitalize text-text">{stat.value}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div className="grid gap-5 xl:grid-cols-3">
-          <div className="space-y-5 xl:col-span-2">
-            <Panel
-              title="Dataset collection"
-              description={`${datasets.data?.length ?? 0} datasets in this project`}
-              padded={false}
-              actions={
-                <Button size="sm" variant="secondary" icon={<Plus size={13} />} onClick={() => setUploadOpen(true)}>
-                  Add dataset
-                </Button>
-              }
-            >
-              <DatasetTable
-                datasets={datasets.data ?? []}
-                loading={datasets.loading}
-                error={datasets.error}
-                onRetry={datasets.refetch}
-                onSelect={setSelectedDataset}
-                onDelete={(dataset) => {
-                  void deleteDataset(dataset.id).then(() => {
-                    datasets.refetch()
-                    refresh()
-                  })
-                }}
-                selectedId={selectedDataset?.id}
-              />
-            </Panel>
-
-            <Panel
-              title="Analysis history"
-              description="Workflows executed for this project"
-              padded={false}
-            >
-              {analyses.loading ? (
-                <div className="p-4">
-                  <LoadingRows rows={3} />
-                </div>
-              ) : (analyses.data ?? []).length === 0 ? (
-                <EmptyState
-                  icon={FileText}
-                  title="No analyses yet"
-                  description="Ask the assistant a spatial question, review the proposed workflow, then execute it."
-                  action={
-                    <Button size="sm" variant="primary" onClick={() => navigate('/assistant')}>
-                      Open AI assistant
-                    </Button>
-                  }
-                  compact
-                />
-              ) : (
-                <ul className="divide-y divide-[var(--border)]">
-                  {(analyses.data ?? []).map((analysis) => (
-                    <li key={analysis.id}>
-                      <Link
-                        to={`/analysis/${analysis.id}`}
-                        className="flex flex-wrap items-center gap-3 px-5 py-3.5 hover:bg-surface-2"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-[13px] font-medium text-text">
-                            {analysis.title}
-                          </p>
-                          <p className="mt-0.5 line-clamp-1 text-[11.5px] text-text-subtle">
-                            {analysis.description}
-                          </p>
-                        </div>
-                        <span className="text-[11.5px] text-text-subtle">
-                          {formatRelative(analysis.createdAt)}
-                        </span>
-                        <StatusPill status={analysis.status} />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Panel>
+    <div className="mx-auto max-w-6xl px-5 py-6">
+      <button onClick={() => navigate('/projects')} className="flex cursor-pointer items-center gap-1.5 text-[12.5px] font-medium text-text-secondary hover:text-text">
+        <ArrowLeft size={13} /> All projects
+      </button>
+      <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 max-w-2xl">
+          <div className="flex items-center gap-2.5">
+            <h1 className="truncate text-[19px] font-semibold tracking-tight text-text">{project.name}</h1>
+            <ProjectStatusBadge status={project.status} />
           </div>
-
-          <div className="space-y-5">
-            <Panel
-              title="Project map preview"
-              description="Sample layers · switch to the map workspace for full controls"
-              padded={false}
-            >
-              <div className="h-[280px] w-full">
-                <MapCanvas
-                  center={project.center}
-                  zoom={project.zoom}
-                  baseMapId="light"
-                  layers={layerState}
-                >
-                  <div className="pointer-events-none absolute left-3 top-3 z-10 rounded-md border border-border bg-[var(--map-chrome)] px-2.5 py-1.5 text-[11px] text-text-secondary backdrop-blur">
-                    <Badge tone="accent">Sample data</Badge>
-                  </div>
-                </MapCanvas>
-              </div>
-              <div className="border-t border-border px-4 py-3">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="w-full justify-center"
-                  onClick={() => {
-                    selectProject(project.id)
-                    navigate('/map')
-                  }}
-                >
-                  Open map workspace
-                </Button>
-              </div>
-            </Panel>
-
-            <Panel title="Project overview">
-              <dl className="space-y-3 text-[12.5px]">
-                <div className="flex justify-between gap-3">
-                  <dt className="text-text-subtle">Created</dt>
-                  <dd className="text-text">{new Date(project.createdAt).toLocaleDateString('en-GB')}</dd>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-text-subtle">Status</dt>
-                  <dd>
-                    <StatusPill status={project.status} />
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-text-subtle">Default extent</dt>
-                  <dd className="mono-num text-text-secondary">
-                    {project.center[1].toFixed(2)}, {project.center[0].toFixed(2)}
-                  </dd>
-                </div>
-              </dl>
-              <p className="mt-3.5 border-t border-border pt-3.5 text-[12.5px] leading-relaxed text-text-secondary">
-                {project.description || 'No description provided.'}
-              </p>
-            </Panel>
-          </div>
+          <p className="mt-1 line-clamp-2 text-[13px] text-text-secondary">{project.description || project.problemStatement || 'No description yet — complete the brief in Overview.'}</p>
         </div>
-      </PageBody>
-
-      <Modal
-        open={uploadOpen}
-        onClose={() => setUploadOpen(false)}
-        title="Upload datasets"
-        description="Add geographic files to this project."
-        size="lg"
-        footer={
-          <Button variant="secondary" onClick={() => setUploadOpen(false)}>
-            Done
-          </Button>
-        }
-      >
-        <UploadDropzone
-          projectId={project.id}
-          compact
-          onUploaded={() => {
-            datasets.refetch()
-            refresh()
-          }}
-        />
-      </Modal>
-
-      <EditProjectModal
-        open={editOpen}
-        onClose={() => setEditOpen(false)}
-        projectId={project.id}
-        initialName={project.name}
-        initialDescription={project.description}
-        onSaved={refresh}
-      />
-
-      <DatasetDetailDialog
-        dataset={selectedDataset}
-        onClose={() => setSelectedDataset(null)}
-        onDelete={(dataset) => {
-          void deleteDataset(dataset.id).then(() => {
-            datasets.refetch()
-            refresh()
-          })
-        }}
-      />
-    </>
-  )
-}
-
-function EditProjectModal({
-  open,
-  onClose,
-  projectId,
-  initialName,
-  initialDescription,
-  onSaved,
-}: {
-  open: boolean
-  onClose: () => void
-  projectId: string
-  initialName: string
-  initialDescription: string
-  onSaved: () => void
-}) {
-  const [name, setName] = useState(initialName)
-  const [description, setDescription] = useState(initialDescription)
-  const [saving, setSaving] = useState(false)
-
-  const save = async () => {
-    setSaving(true)
-    try {
-      await updateProject(projectId, { name, description })
-      onSaved()
-      onClose()
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="Edit project"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" loading={saving} onClick={save}>
-            Save changes
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        <Field label="Project name" htmlFor="edit-name">
-          <Input id="edit-name" value={name} onChange={(e) => setName(e.target.value)} />
-        </Field>
-        <Field label="Description" htmlFor="edit-desc">
-          <Textarea
-            id="edit-desc"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </Field>
-        <div className="flex items-center gap-2 text-[11.5px] text-text-subtle">
-          <Skeleton className="h-3 w-3 rounded-full" />
-          Changes are stored through PATCH /api/projects/:id
+        <div className="w-48 shrink-0">
+          <div className="flex items-center justify-between text-[11px] text-text-subtle"><span>Completion</span><span className="mono-num">{Math.round(project.progress)}%</span></div>
+          <Progress value={project.progress} className="mt-1.5" />
+          <button
+            onClick={() => navigate(`/projects/${project.id}/database`)}
+            className="mt-2 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border border-border bg-surface px-2 py-1.5 text-[11.5px] font-medium text-text-secondary transition-colors hover:border-[var(--accent-border)] hover:text-[var(--accent-text)]"
+          >
+            <Database size={12} /> Phase 2 database design
+          </button>
         </div>
       </div>
-    </Modal>
+
+      <div className="mt-5 overflow-x-auto">
+        <Tabs items={items} value={tab} onChange={change} />
+      </div>
+
+      <div className="mt-5">
+        {tab === 'overview' && <OverviewTab project={project} onChanged={bump} />}
+        {tab === 'discovery' && <DiscoveryTab projectId={project.id} onChanged={bump} />}
+        {tab === 'roles' && <RolesTab projectId={project.id} onChanged={bump} />}
+        {tab === 'requirements' && <RequirementsTab projectId={project.id} onChanged={bump} />}
+        {tab === 'domain' && <DomainTab projectId={project.id} onChanged={bump} />}
+        {tab === 'rules' && <RulesTab projectId={project.id} onChanged={bump} />}
+        {tab === 'risks' && <RisksTab projectId={project.id} onChanged={bump} />}
+        {tab === 'srs' && <SrsTab projectId={project.id} projectName={project.name} onChanged={bump} />}
+      </div>
+    </div>
   )
 }

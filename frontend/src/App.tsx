@@ -1,39 +1,44 @@
 import { lazy, Suspense, type ReactNode } from 'react'
-import { Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from './components/layout/AppShell'
 import { Spinner } from './components/common/Spinner'
+import { useAuth } from './context/AuthContext'
 import { useTheme } from './hooks/useTheme'
-import { AssistantPage } from './pages/AssistantPage'
+import { LoginPage, RegisterPage } from './pages/AuthPage'
 import { DashboardPage } from './pages/DashboardPage'
-import { DataExplorerPage } from './pages/DataExplorerPage'
+import { DatabasePage } from './pages/DatabasePage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { ProjectsPage } from './pages/ProjectsPage'
-import { ReportsPage } from './pages/ReportsPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { SrsLibraryPage } from './pages/SrsLibraryPage'
 
 const ProjectDetailPage = lazy(() =>
   import('./pages/ProjectDetailPage').then((m) => ({ default: m.ProjectDetailPage })),
 )
-const AnalysisPage = lazy(() =>
-  import('./pages/AnalysisPage').then((m) => ({ default: m.AnalysisPage })),
-)
-const MapWorkspacePage = lazy(() =>
-  import('./pages/MapWorkspacePage').then((m) => ({ default: m.MapWorkspacePage })),
-)
-const SatellitePage = lazy(() =>
-  import('./pages/SatellitePage').then((m) => ({ default: m.SatellitePage })),
+
+const DatabaseWorkspacePage = lazy(() =>
+  import('./pages/DatabaseWorkspacePage').then((m) => ({ default: m.DatabaseWorkspacePage })),
 )
 
 function PageFallback() {
   return (
     <div className="flex h-full min-h-64 items-center justify-center gap-2.5 text-[13px] text-text-subtle">
-      <Spinner size={15} /> Loading screen…
+      <Spinner size={15} /> Loading workspace…
     </div>
   )
 }
 
-function Lazy({ children }: { children: ReactNode }) {
-  return <Suspense fallback={<PageFallback />}>{children}</Suspense>
+function Protected({ children }: { children: ReactNode }) {
+  const { user, loading } = useAuth()
+  if (loading) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-bg">
+        <div className="flex items-center gap-2.5 text-[13px] text-text-subtle"><Spinner size={16} /> Checking your session…</div>
+      </div>
+    )
+  }
+  if (!user) return <Navigate to="/login" replace />
+  return <>{children}</>
 }
 
 export default function App() {
@@ -41,44 +46,35 @@ export default function App() {
 
   return (
     <Routes>
-      <Route element={<AppShell theme={theme} onToggleTheme={toggleTheme} />}>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/register" element={<RegisterPage />} />
+      <Route
+        element={
+          <Protected>
+            <AppShell theme={theme} onToggleTheme={toggleTheme} />
+          </Protected>
+        }
+      >
         <Route path="/" element={<DashboardPage />} />
         <Route path="/projects" element={<ProjectsPage />} />
         <Route
           path="/projects/:id"
           element={
-            <Lazy>
+            <Suspense fallback={<PageFallback />}>
               <ProjectDetailPage />
-            </Lazy>
-          }
-        />
-        <Route path="/data" element={<DataExplorerPage />} />
-        <Route path="/assistant" element={<AssistantPage />} />
-        <Route
-          path="/map"
-          element={
-            <Lazy>
-              <MapWorkspacePage />
-            </Lazy>
+            </Suspense>
           }
         />
         <Route
-          path="/satellite"
+          path="/projects/:id/database"
           element={
-            <Lazy>
-              <SatellitePage />
-            </Lazy>
+            <Suspense fallback={<PageFallback />}>
+              <DatabaseWorkspacePage />
+            </Suspense>
           }
         />
-        <Route
-          path="/analysis/:id"
-          element={
-            <Lazy>
-              <AnalysisPage />
-            </Lazy>
-          }
-        />
-        <Route path="/reports" element={<ReportsPage />} />
+        <Route path="/database" element={<DatabasePage />} />
+        <Route path="/srs" element={<SrsLibraryPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
