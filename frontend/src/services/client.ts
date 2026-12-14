@@ -1,127 +1,112 @@
 /**
- * HTTP client for the FastAPI backend.
+ * HTTP client for the Requirement Engineering Platform API.
  *
- * When `VITE_API_BASE_URL` is not configured, services fall back to the
- * mock implementation in `services/mock` so the UI can be developed and
- * demoed without a running backend. Set `VITE_API_BASE_URL=/api` (dev
- * proxy) or a full URL to talk to the real API.
+ * All requests are relative to `/api` by default (proxied to the Express
+ * server in development). The JWT is stored in localStorage and attached as a
+ * bearer token; it is never written into the bundle or exposed elsewhere.
  */
 
-const BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ''
+const BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api'
 
-export const USE_MOCK = BASE_URL === ''
+const TOKEN_KEY = 'reqforge.token'
+
+export const tokenStore = {
+  get: () => localStorage.getItem(TOKEN_KEY),
+  set: (token: string) => localStorage.setItem(TOKEN_KEY, token),
+  clear: () => localStorage.removeItem(TOKEN_KEY),
+}
 
 export class ApiError extends Error {
   status: number
+  code: string
   details?: unknown
 
-  constructor(message: string, status: number, details?: unknown) {
+  constructor(message: string, status: number, code = 'error', details?: unknown) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.code = code
     this.details = details
   }
 }
 
-function authHeaders(): Record<string, string> {
-  const token = localStorage.getItem('gioverse.token')
-  return token ? { Authorization: `Bearer ${token}` } : {}
+interface ErrorEnvelope {
+  error?: { message?: string; code?: string; details?: unknown }
 }
 
-async function request<T>(
-  path: string,
-  options: RequestInit = {},
-): Promise<T> {
-  const res = await fetch(`${BASE_URL}${path}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...authHeaders(),
-      ...options.headers,
-    },
-  })
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = tokenStore.get()
+  const headers: Record<string, string> = {
+    ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...((options.headers as Record<string, string>) ?? {}),
+  }
 
-  if (!res.ok) {
-    let message = `Request failed (${res.status})`
+  let response: Response
+  try {
+    response = await fetch(`${BASE_URL}${path}`, { ...options, headers })
+  } catch {
+    throw new ApiError('Cannot reach the API server. Is it running?', 0, 'network_error')
+  }
+
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`
+    let code = 'error'
     let details: unknown
     try {
-      const body = await res.json()
-      message = body?.detail ?? body?.message ?? message
-      details = body
+      const body = (await response.json()) as ErrorEnvelope
+      message = body.error?.message ?? message
+      code = body.error?.code ?? code
+      details = body.error?.details
     } catch {
       /* non-JSON error body */
     }
-    throw new ApiError(message, res.status, details)
+    if (response.status === 401 && token) {
+      tokenStore.clear()
+    }
+    throw new ApiError(message, response.status, code, details)
   }
 
-  if (res.status === 204) return undefined as T
-  return (await res.json()) as T
+  if (response.status === 204) return undefined as T
+  const body = (await response.json()) as { data: T }
+  return body.data
 }
 
 export const api = {
   get: <T>(path: string) => request<T>(path),
-
   post: <T>(path: string, body?: unknown) =>
     request<T>(path, {
       method: 'POST',
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
-
   patch: <T>(path: string, body?: unknown) =>
     request<T>(path, {
       method: 'PATCH',
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
-
   delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
+}
 
-  /** Upload with progress reporting via XHR. */
-  upload<T>(
-    path: string,
-    file: File,
-    fields: Record<string, string> = {},
-    onProgress?: (percent: number) => void,
-  ): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
-      const form = new FormData()
-      form.append('file', file)
-      for (const [key, value] of Object.entries(fields)) {
-        form.append(key, value)
-      }
-
-      const xhr = new XMLHttpRequest()
-      xhr.open('POST', `${BASE_URL}${path}`)
-      for (const [key, value] of Object.entries(authHeaders())) {
-        xhr.setRequestHeader(key, value)
-      }
-
-      xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable && onProgress) {
-          onProgress(Math.round((event.loaded / event.total) * 100))
-        }
-      }
-
-      xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          try {
-            resolve(JSON.parse(xhr.responseText) as T)
-          } catch {
-            reject(new ApiError('Invalid JSON response', xhr.status))
-          }
-        } else {
-          let message = `Upload failed (${xhr.status})`
-          try {
-            const body = JSON.parse(xhr.responseText)
-            message = body?.detail ?? message
-          } catch {
-            /* ignore */
-          }
-          reject(new ApiError(message, xhr.status))
-        }
-      }
-
-      xhr.onerror = () => reject(new ApiError('Network error', 0))
-      xhr.send(form)
-    })
-  },
+/** Downloads a file endpoint as a blob and triggers a browser save. */
+export async function downloadFile(
+  path: string,
+  filename: string,
+  contentType = 'application/octet-stream',
+): Promise<void> {
+  const token = tokenStore.get()
+  const response = await fetch(`${BASE_URL}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  })
+  if (!response.ok) {
+    throw new ApiError('Export failed', response.status)
+  }
+  const blob = new Blob([await response.blob()], { type: contentType })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

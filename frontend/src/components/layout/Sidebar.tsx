@@ -1,28 +1,59 @@
 import {
+  BookOpen,
+  Braces,
+  CheckCircle2,
   Database,
   FileText,
   FolderKanban,
+  History,
+  Import,
+  KeyRound,
   LayoutDashboard,
-  Map as MapIcon,
-  MessageSquareText,
+  Network,
   PanelLeftClose,
   PanelLeftOpen,
-  Satellite,
+  Scale,
+  ScrollText,
   Settings,
+  Shapes,
+  Table2,
+  Workflow,
 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 import { cn } from '@/utils/cn'
 
-const nav = [
+interface NavEntry {
+  to: string
+  label: string
+  icon: LucideIcon
+  end?: boolean
+}
+
+const primaryNav: NavEntry[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/projects', label: 'My Projects', icon: FolderKanban },
-  { to: '/data', label: 'Data Explorer', icon: Database },
-  { to: '/assistant', label: 'AI GIS Assistant', icon: MessageSquareText },
-  { to: '/map', label: 'Map Workspace', icon: MapIcon },
-  { to: '/satellite', label: 'Satellite Analysis', icon: Satellite },
-  { to: '/reports', label: 'Reports', icon: FileText },
-  { to: '/settings', label: 'Settings', icon: Settings },
+  { to: '/srs', label: 'SRS Documents', icon: ScrollText },
 ]
+
+const phase2Nav: NavEntry[] = [
+  { to: '/database', label: 'Database Design', icon: Database },
+  { to: '/database?section=overview', label: 'Overview', icon: LayoutDashboard },
+  { to: '/database?section=import', label: 'Requirement Import', icon: Import },
+  { to: '/database?section=entities', label: 'Domain Entities', icon: Shapes },
+  { to: '/database?section=attributes', label: 'Attribute Designer', icon: Table2 },
+  { to: '/database?section=relationships', label: 'Relationship Designer', icon: Workflow },
+  { to: '/database?section=diagram', label: 'ER Diagram', icon: Network },
+  { to: '/database?section=schema', label: 'Database Schema', icon: Database },
+  { to: '/database?section=normalization', label: 'Normalization', icon: Scale },
+  { to: '/database?section=indexes', label: 'Indexes & Constraints', icon: KeyRound },
+  { to: '/database?section=sql', label: 'SQL Generator', icon: Braces },
+  { to: '/database?section=docs', label: 'Documentation', icon: BookOpen },
+  { to: '/database?section=versions', label: 'Version History', icon: History },
+  { to: '/database?section=approval', label: 'Approval', icon: CheckCircle2 },
+]
+
+const secondaryNav: NavEntry[] = [{ to: '/settings', label: 'Settings', icon: Settings }]
 
 interface SidebarProps {
   collapsed: boolean
@@ -35,19 +66,51 @@ export function Logo({ compact = false }: { compact?: boolean }) {
   return (
     <div className="flex items-center gap-2.5 overflow-hidden">
       <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-[var(--accent)] text-white">
-        <MapIcon size={15} strokeWidth={2.2} />
+        <FileText size={15} strokeWidth={2.2} />
       </span>
       {!compact && (
         <span className="flex flex-col leading-none">
-          <span className="text-[14.5px] font-semibold tracking-tight text-text">
-            Gioverse
-          </span>
+          <span className="text-[14.5px] font-semibold tracking-tight text-text">ReqForge</span>
           <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-text-subtle">
-            GIS Intelligence
+            Requirement Engineering
           </span>
         </span>
       )}
     </div>
+  )
+}
+
+function NavItem({ entry, collapsed, onMobileClose }: { entry: NavEntry; collapsed: boolean; onMobileClose: () => void }) {
+  const Icon = entry.icon
+  return (
+    <NavLink
+      to={entry.to}
+      end={entry.end}
+      onClick={onMobileClose}
+      title={collapsed ? entry.label : undefined}
+      className={({ isActive }) =>
+        cn(
+          'group relative flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors',
+          isActive
+            ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
+            : 'text-text-secondary hover:bg-surface-3 hover:text-text',
+          collapsed && 'justify-center px-0',
+        )
+      }
+    >
+      {({ isActive }) => (
+        <>
+          <span
+            className={cn(
+              'absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-r',
+              isActive ? 'bg-[var(--accent)]' : 'bg-transparent',
+            )}
+          />
+          <Icon size={16} strokeWidth={1.9} className="shrink-0" aria-hidden />
+          {!collapsed && <span className="truncate">{entry.label}</span>}
+        </>
+      )}
+    </NavLink>
   )
 }
 
@@ -62,7 +125,6 @@ export function Sidebar({ collapsed, mobileOpen, onToggle, onMobileClose }: Side
         onClick={onMobileClose}
         aria-hidden
       />
-
       <aside
         className={cn(
           'fixed inset-y-0 left-0 z-40 flex flex-col border-r border-border bg-surface transition-all duration-200 lg:static',
@@ -83,53 +145,36 @@ export function Sidebar({ collapsed, mobileOpen, onToggle, onMobileClose }: Side
         </div>
 
         <nav className="flex-1 space-y-1 overflow-y-auto px-2.5 py-3">
-          {nav.map(({ to, label, icon: Icon, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              onClick={onMobileClose}
-              title={collapsed ? label : undefined}
-              className={({ isActive }) =>
-                cn(
-                  'group relative flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors',
-                  isActive
-                    ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
-                    : 'text-text-secondary hover:bg-surface-3 hover:text-text',
-                  collapsed && 'justify-center px-0',
-                )
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  <span
-                    className={cn(
-                      'absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-r',
-                      isActive ? 'bg-[var(--accent)]' : 'bg-transparent',
-                    )}
-                  />
-                  <Icon
-                    size={16}
-                    strokeWidth={1.9}
-                    className="shrink-0"
-                    aria-hidden
-                  />
-                  {!collapsed && <span className="truncate">{label}</span>}
-                </>
-              )}
-            </NavLink>
+          {primaryNav.map((entry) => (
+            <NavItem key={entry.to} entry={entry} collapsed={collapsed} onMobileClose={onMobileClose} />
           ))}
+
+          <div className="pt-2">
+            <div className="mx-1 mb-1.5 border-t border-border" />
+            {!collapsed && (
+              <p className="px-2.5 pb-1 text-[9.5px] font-semibold uppercase leading-tight tracking-[0.12em] text-text-subtle">
+                Phase 2 — Database Architecture
+              </p>
+            )}
+            {phase2Nav.map((entry) => (
+              <NavItem key={entry.to} entry={entry} collapsed={collapsed} onMobileClose={onMobileClose} />
+            ))}
+          </div>
+
+          <div className="pt-2">
+            <div className="mx-1 mb-1.5 border-t border-border" />
+            {secondaryNav.map((entry) => (
+              <NavItem key={entry.to} entry={entry} collapsed={collapsed} onMobileClose={onMobileClose} />
+            ))}
+          </div>
         </nav>
 
         {!collapsed && (
           <div className="border-t border-border px-4 py-3.5">
-            <div className="mb-1.5 flex items-center justify-between text-[11px]">
-              <span className="font-medium text-text-secondary">Workspace storage</span>
-              <span className="mono-num text-text-subtle">6.4 / 10 GB</span>
-            </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-surface-3">
-              <div className="h-full w-[64%] rounded-full bg-[var(--accent)]" />
-            </div>
+            <p className="text-[11.5px] leading-relaxed text-text-subtle">
+              Structured requirements → approved SRS → validated database architecture. Every AI suggestion stays
+              unconfirmed until you accept it.
+            </p>
           </div>
         )}
       </aside>

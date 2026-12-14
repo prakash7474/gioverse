@@ -1,0 +1,61 @@
+warning: in the working copy of 'frontend/.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/package.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/src/components/projects/CreateProjectModal.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/src/pages/DashboardPage.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/src/pages/NotFoundPage.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/src/pages/ProjectDetailPage.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/src/pages/ProjectsPage.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'frontend/src/pages/SettingsPage.tsx', LF will be replaced by CRLF the next time Git touches it
+ frontend/.gitignore                                |   6 [32m+[m
+ frontend/README.md                                 | 124 [32m++[m[31m--[m
+ frontend/package.json                              |   5 [32m+[m[31m-[m
+ frontend/src/App.tsx                               |  78 [32m++[m[31m-[m
+ .../src/components/charts/CategoryBarChart.tsx     |  62 [31m--[m
+ frontend/src/components/charts/DonutChart.tsx      |  40 [31m--[m
+ frontend/src/components/charts/TrendAreaChart.tsx  |  58 [31m--[m
+ frontend/src/components/charts/theme.ts            |  22 [31m-[m
+ frontend/src/components/chat/ChatComposer.tsx      | 103 [31m----[m
+ frontend/src/components/chat/ChatMessageList.tsx   | 112 [31m----[m
+ frontend/src/components/chat/WorkflowPreview.tsx   | 165 [31m-----[m
+ .../src/components/dashboard/JobStatusList.tsx     |  60 [31m--[m
+ frontend/src/components/dashboard/ProjectCard.tsx  |  46 [31m--[m
+ frontend/src/components/dashboard/StatCard.tsx     |  29 [31m-[m
+ .../components/datasets/DatasetDetailDialog.tsx    | 146 [31m-----[m
+ frontend/src/components/datasets/DatasetTable.tsx  | 158 [31m-----[m
+ .../src/components/datasets/UploadDropzone.tsx     | 229 [31m-------[m
+ frontend/src/components/layout/Header.tsx          | 362 [32m++[m[31m---------[m
+ frontend/src/components/layout/Sidebar.tsx         | 161 [32m+++[m[31m--[m
+ frontend/src/components/maps/AttributePanel.tsx    |  95 [31m---[m
+ frontend/src/components/maps/BaseMapSelector.tsx   |  87 [31m---[m
+ frontend/src/components/maps/CoordinateReadout.tsx |  23 [31m-[m
+ frontend/src/components/maps/LayerPanel.tsx        | 161 [31m-----[m
+ frontend/src/components/maps/MapCanvas.tsx         | 391 [31m------------[m
+ frontend/src/components/maps/MapLegend.tsx         | 100 [31m---[m
+ frontend/src/components/maps/basemaps.ts           | 112 [31m----[m
+ .../src/components/projects/CreateProjectModal.tsx | 163 [32m+++[m[31m--[m
+ frontend/src/context/ProjectContext.tsx            |  86 [31m---[m
+ frontend/src/data/demoLayers.ts                    | 329 [31m----------[m
+ frontend/src/main.tsx                              |   6 [32m+[m[31m-[m
+ frontend/src/pages/AnalysisPage.tsx                | 414 [31m-------------[m
+ frontend/src/pages/AssistantPage.tsx               | 365 [31m-----------[m
+ frontend/src/pages/DashboardPage.tsx               | 343 [32m+++[m[31m--------[m
+ frontend/src/pages/DataExplorerPage.tsx            | 203 [31m------[m
+ frontend/src/pages/MapWorkspacePage.tsx            | 224 [31m-------[m
+ frontend/src/pages/NotFoundPage.tsx                |  24 [32m+[m[31m-[m
+ frontend/src/pages/ProjectDetailPage.tsx           | 434 [32m+++[m[31m----------[m
+ frontend/src/pages/ProjectsPage.tsx                | 176 [32m+++[m[31m---[m
+ frontend/src/pages/ReportsPage.tsx                 | 357 [31m-----------[m
+ frontend/src/pages/SatellitePage.tsx               | 474 [31m--------------[m
+ frontend/src/pages/SettingsPage.tsx                | 319 [32m+++[m[31m-------[m
+ frontend/src/services/analysis.ts                  |  62 [31m--[m
+ frontend/src/services/assistant.ts                 |  50 [31m--[m
+ frontend/src/services/client.ts                    | 151 [32m+++[m[31m--[m
+ frontend/src/services/maps.ts                      |  38 [31m--[m
+ frontend/src/services/mock/data.ts                 | 577 [31m-----------------[m
+ frontend/src/services/mock/store.ts                | 679 [31m---------------------[m
+ frontend/src/services/projects.ts                  |  54 [31m--[m
+ frontend/src/services/satellite.ts                 |  19 [31m-[m
+ frontend/src/types/index.ts                        | 372 [32m++++++[m[31m-----[m
+ frontend/src/utils/dataset.ts                      |  34 [31m--[m
+ frontend/vite.config.ts                            |   3 [32m+[m[31m-[m
+ 52 files changed, 991 insertions(+), 7900 deletions(-)

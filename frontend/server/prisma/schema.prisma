@@ -1,0 +1,381 @@
+// Requirement Engineering Platform — Prisma schema.
+//
+// The datasource uses SQLite by default so the application runs with zero
+// external services. To use PostgreSQL (recommended for production), change
+// the provider to "postgresql" and set DATABASE_URL to a Postgres connection
+// string. The schema deliberately avoids SQLite-only types (no native enums,
+// no arrays, no Json columns) so it is portable between the two providers.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  projects  Project[]
+  auditLogs AuditLog[]
+
+  @@index([createdAt])
+}
+
+model Project {
+  id              String   @id @default(cuid())
+  ownerId         String
+  name            String
+  description     String   @default("")
+  problemStatement String  @default("")
+  targetAudience  String   @default("")
+  objectives      String   @default("")
+  expectedOutcomes String  @default("")
+  techPreferences String   @default("")
+  constraints     String   @default("")
+  // draft | active | in_review | approved | archived
+  status          String   @default("draft")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  archivedAt      DateTime?
+
+  owner                   User                     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  roles                   Role[]
+  functionalRequirements  FunctionalRequirement[]
+  nonFunctionalRequirements NonFunctionalRequirement[]
+  entities                DomainEntity[]
+  businessRules           BusinessRule[]
+  risks                   Risk[]
+  assumptions             Assumption[]
+  sessions                DiscoverySession[]
+  documents               Document[]
+  dbRelationships         DbRelationship[]
+  dbTables                DbTable[]
+  dbVersions              DbDesignVersion[]
+  designSuggestion        String   @default("") // Phase 2 AI suggestions JSON (proposed only)
+  normalizationAcceptance String   @default("{}") // Phase 2 JSON: {"<table>:<level>": accepted} review decisions (durable)
+  auditLogs               AuditLog[]
+
+  @@index([ownerId, status])
+  @@index([updatedAt])
+}
+
+model DiscoverySession {
+  id          String    @id @default(cuid())
+  projectId   String
+  status      String    @default("active") // active | completed
+  provider    String    @default("heuristic")
+  summary     String    @default("")
+  createdAt   DateTime  @default(now())
+  completedAt DateTime?
+
+  project   Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  questions DiscoveryQuestion[]
+  suggestions Suggestion[]
+
+  @@index([projectId, createdAt])
+}
+
+model DiscoveryQuestion {
+  id         String    @id @default(cuid())
+  sessionId  String
+  projectId  String
+  category   String    @default("general")
+  question   String
+  rationale  String    @default("")
+  answer     String    @default("")
+  // open | answered | dismissed
+  status     String    @default("open")
+  createdAt  DateTime  @default(now())
+  answeredAt DateTime?
+
+  session DiscoverySession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status])
+  @@index([sessionId])
+}
+
+model Suggestion {
+  id          String   @id @default(cuid())
+  sessionId   String
+  projectId   String
+  kind        String   @default("feature") // feature | risk | assumption | ambiguity
+  title       String
+  description String   @default("")
+  rationale   String   @default("")
+  // proposed | accepted | dismissed
+  status      String   @default("proposed")
+  createdAt   DateTime @default(now())
+
+  session DiscoverySession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status])
+}
+
+model Role {
+  id              String   @id @default(cuid())
+  projectId       String
+  name            String
+  responsibilities String  @default("")
+  // JSON array of permission keys
+  permissions     String   @default("[]")
+  // JSON array of module names
+  modules         String   @default("[]")
+  restrictions    String   @default("")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model FunctionalRequirement {
+  id                 String   @id @default(cuid())
+  projectId          String
+  code               String
+  title              String
+  description        String   @default("")
+  module             String   @default("")
+  role               String   @default("")
+  priority           String   @default("medium") // low | medium | high | critical
+  acceptanceCriteria String   @default("[]") // JSON array of strings
+  dependencies       String   @default("")
+  // draft | proposed | confirmed | approved | rejected
+  status             String   @default("draft")
+  source             String   @default("manual") // manual | ai
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, code])
+  @@index([projectId, status])
+}
+
+model NonFunctionalRequirement {
+  id                 String   @id @default(cuid())
+  projectId          String
+  code               String
+  category           String   @default("performance")
+  title              String
+  requirement        String   @default("")
+  metric             String   @default("")
+  target             String   @default("")
+  acceptanceCriteria String   @default("")
+  priority           String   @default("medium")
+  status             String   @default("draft")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, code])
+  @@index([projectId, category])
+}
+
+model DomainEntity {
+  id            String   @id @default(cuid())
+  projectId     String
+  name          String
+  description   String   @default("")
+  attributes    String   @default("[]") // JSON: { name, type, required }[]
+  relationships String   @default("[]") // JSON: { to, type, description }[]
+  ownership     String   @default("")
+  lifecycle     String   @default("")
+  // logical | persisted | external — not every entity becomes a table
+  persistence   String   @default("logical")
+  businessPurpose String @default("")
+  entityType     String   @default("core") // core | supporting | associative | value_object | reference | external
+  sourceRequirementIds String @default("[]") // JSON array of FR/NFR codes - traceability
+  diagramX       Float    @default(0)
+  diagramY       Float    @default(0)
+  status        String   @default("draft")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@unique([projectId, name])
+}
+
+model BusinessRule {
+  id          String   @id @default(cuid())
+  projectId   String
+  code        String
+  category    String   @default("validation") // validation | authorization | data | workflow | integrity | exception
+  title       String
+  description String   @default("")
+  enforcement String   @default("")
+  priority    String   @default("medium")
+  status      String   @default("draft")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, category])
+}
+
+model Risk {
+  id          String   @id @default(cuid())
+  projectId   String
+  code        String
+  category    String   @default("technical") // technical | business | dependency | integration
+  title       String
+  description String   @default("")
+  severity    String   @default("medium") // low | medium | high | critical
+  likelihood  String   @default("medium")
+  mitigation  String   @default("")
+  owner       String   @default("")
+  status      String   @default("open") // open | mitigated | accepted | closed
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, severity])
+}
+
+model Assumption {
+  id        String   @id @default(cuid())
+  projectId String
+  statement String
+  rationale String   @default("")
+  status    String   @default("unverified") // unverified | verified | invalidated
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model Document {
+  id         String    @id @default(cuid())
+  projectId  String
+  version    Int
+  title      String
+  status     String    @default("draft") // draft | in_review | approved
+  generatedAt DateTime @default(now())
+  approvedAt DateTime?
+  approvedBy String?
+  updatedAt  DateTime  @updatedAt
+
+  project  Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sections DocumentSection[]
+
+  @@unique([projectId, version])
+  @@index([projectId, generatedAt])
+}
+
+model DocumentSection {
+  id         String   @id @default(cuid())
+  documentId String
+  key        String
+  title      String
+  content    String   @default("")
+  order      Int
+  edited     Boolean  @default(false)
+  updatedAt  DateTime @updatedAt
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, key])
+}
+
+
+// ===== Phase 2: Database Architecture =====
+
+model DbRelationship {
+  id            String   @id @default(cuid())
+  projectId     String
+  sourceEntityId String
+  targetEntityId String
+  name          String
+  cardinality   String   @default("one-to-many") // one-to-one | one-to-many | many-to-one | many-to-many
+  sourceOptionality String @default("required") // required | optional
+  targetOptionality String @default("required")
+  ownership     String   @default("")
+  referentialBehavior String @default("restrict") // cascade | restrict | set_null | no_action
+  businessMeaning String @default("")
+  description   String   @default("")
+  uncertain     Boolean  @default(false)
+  fkColumn      String   @default("") // generated/assigned FK column name (source or target side per cardinality)
+  junctionTableName String @default("")
+  status        String   @default("proposed") // proposed | confirmed | approved | rejected
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, sourceEntityId])
+  @@index([projectId, targetEntityId])
+}
+
+model DbTable {
+  id          String   @id @default(cuid())
+  projectId   String
+  entityId    String?  // source DomainEntity id (traceability); null for junction/manual
+  name        String
+  description String   @default("")
+  columns     String   @default("[]") // JSON: DbColumn[]
+  indexes     String   @default("[]") // JSON: DbIndex[]
+  checks      String   @default("[]") // JSON: {name, expression}[]
+  kind        String   @default("entity") // entity | junction | reference
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, name])
+  @@index([projectId])
+}
+
+model DbDesignVersion {
+  id              String   @id @default(cuid())
+  projectId       String
+  version         Int
+  title           String   @default("")
+  changeDescription String @default("")
+  status          String   @default("draft") // draft | in_review | approved
+  snapshot        String   @default("{}") // JSON: {entities, relationships, tables, sourceSrsVersion}
+  sourceSrsVersion Int?
+  approvalIssues  String   @default("[]") // validation issues at approval time (JSON)
+  createdById     String
+  approvedById    String?
+  createdAt       DateTime @default(now())
+  approvedAt      DateTime?
+  updatedAt       DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, version])
+  @@index([projectId, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  projectId  String?
+  userId     String
+  action     String
+  entityType String
+  entityId   String   @default("")
+  summary    String   @default("")
+  metadata   String   @default("{}")
+  createdAt  DateTime @default(now())
+
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@index([userId, createdAt])
+}
