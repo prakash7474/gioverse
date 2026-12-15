@@ -71,7 +71,7 @@ Prisma + SQLite by default (`server/prisma/dev.db`, zero external services). To 
 ## Tests
 
 ```bash
-cd server && npm test   # 31 tests: auth, Phase 1 workflow, SRS, Phase 2 database architecture
+cd server && npm test   # 58 tests: auth, account, workflow, SRS, Phase 2 database architecture, domain/rules/risks, documents, reads
 ```
 
 ## API (all under `/api`, success envelope `{data}`, errors `{error:{message,code,details}}`)
