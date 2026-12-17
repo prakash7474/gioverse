@@ -4,7 +4,7 @@
 |---|---|
 | Project | Gioverse — AI GIS Platform (natural-language GIS / remote-sensing) |
 | Phase | 3 of 4+ — REST API Architecture & Contracts (**design only, no implementation**) |
-| Status | Draft for approval — **do not proceed to Phase 4 until approved** |
+| Status | **PROVISIONAL — RECONSTRUCTED CONTRACT; PENDING REVIEW – NOT APPROVED** (original approved Phase 3 contract not found in repo; do not treat as approved; do not proceed to implementation) |
 | API version designed | `v1` (URL versioning, ADR-001) |
 | Contract format | OpenAPI 3.1 (`openapi.yaml` in this folder) |
 | Stack evidence in repo | React/Vite frontend (commit `7563b12` on `main`, `frontend/`); new empty Express/TypeScript backend skeleton at repo root (`package.json` → `express ^5.3.0`, `tsx`, `typescript`); `src/` is empty |
@@ -37,3 +37,5 @@
 ## ⚠ Critical prerequisite finding (read first)
 
 No Phase 1 or Phase 2 deliverable documents exist in this repository (working tree contains only `package.json`, `tsconfig.json`, an empty `src/`, and the committed `frontend/` app from commit `7563b12`). This Phase 3 design therefore **reconstructs** the domain from the only approved artefact available — the frontend's domain types (`frontend/src/types/index.ts`), its service layer (`frontend/src/services/*.ts`) and its mock store (`frontend/src/services/mock/store.ts`). Every reconstructed requirement is tagged `FR-*` in `09-traceability-and-adrs.md` and is **provisional** until the real Phase 1/2 documents are supplied or these reconstructions are ratified. Unresolved items are listed in `10-completion-report.md` §3 (U-01…U-10). See `01-architecture-overview.md` §2 for the full inconsistency/gap catalogue (G-01…G-12).
+
+**Repair audit note (2026-04-10):** Repository search found no original approved Phase 3 contract and no Phase 1/2 source documents. See `../missing-source-report.md` for evidence and required recovery information. This contract remains **PROVISIONAL — NOT APPROVED**.
