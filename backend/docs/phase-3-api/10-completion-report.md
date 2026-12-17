@@ -1,5 +1,8 @@
 # 10 — Phase 3 Completion Report
 
+**Status: PROVISIONAL — RECONSTRUCTED CONTRACT; PENDING REVIEW – NOT APPROVED.**  
+**Repair audit note (2026-04-10):** Repository search found no original approved Phase 3 REST API contract and no Phase 1/2 source documents. This document and `openapi.yaml` are reconstruction-based design artefacts and must not be treated as approved. See `../missing-source-report.md`. No API contract/spec content was modified by the repair.
+
 ## 1. What was produced (all under `docs/phase-3-api/`, design only — zero implementation code)
 
 | Deliverable | File | Done |
